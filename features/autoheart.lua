@@ -8,11 +8,12 @@ local Authority = require("AAC-TnT-RaidTools/core/authority")
 local Roles = require("AAC-TnT-RaidTools/features/roles")
 local Marks = require("AAC-TnT-RaidTools/features/raidmarks")
 local MarkControl = require("AAC-TnT-RaidTools/features/markcontrol")
+local PlayerStore = require("AAC-TnT-RaidTools/features/playerstore")
 
 -- "Auto heart" (part of mark control): every few seconds look at the healers who have Songcraft
--- within range, read their healing power, and keep the heart on the one with the most. The heart only
--- moves when someone beats the current holder by more than switchMargin, so small swings (buffs)
--- do not bounce it around. Like the rest of mark control it is not paused by AFK.
+-- within range, read their heal score (healing power raised by heal crits, see Roles.HealScore), and
+-- keep the heart on the one with the highest. The heart only moves when someone beats the current
+-- holder by more than switchMargin, so small swings (buffs) do not bounce it around. Like the rest of mark control it is not paused by AFK.
 local AutoHeart = {}
 
 local cfg = constants.marks.autoHeart
@@ -29,17 +30,17 @@ local function setStatus(text)
     if listener then pcall(listener, status) end
 end
 
--- Who should get the heart. candidates: {name, key, heal}; holderKey: key of the candidate carrying
+-- Who should get the heart. candidates: {name, key, score}; holderKey: key of the candidate carrying
 -- the heart now (nil when none of them does). Returns the candidate to give it to, or nil to leave
 -- it where it is.
 function AutoHeart.Pick(candidates, holderKey, margin)
     local best, holder = nil, nil
     for _, c in ipairs(candidates) do
-        if best == nil or c.heal > best.heal then best = c end
+        if best == nil or c.score > best.score then best = c end
         if c.key == holderKey then holder = c end
     end
     if best == nil or best == holder then return nil end
-    if holder and best.heal <= holder.heal * (1 + margin) then return nil end
+    if holder and best.score <= holder.score * (1 + margin) then return nil end
     return best
 end
 
@@ -49,17 +50,27 @@ local function inRange(unit)
     return type(distance) == "number" and distance <= rangeM
 end
 
--- Healers with the skillset within range whose healing power can be read.
+-- Healers with the skillset within range whose heal score is known: read live, or (with
+-- "Save GS+Class") the score saved in their player file when it cannot be read right now.
 local function readCandidates()
     local list = {}
+    local useSaved = settings.Get("RaidSortSaveGsClass")
     Roster.Each(function(_, unit, name)
         if not inRange(unit) then return end
         local ids = Roles.ReadSkillsetIds(unit)
         if ids == nil or not Roles.HasSkillset(ids, cfg.skillset) then return end
-        if Roles.Decide(Roles.ReadClass(unit), ids) ~= "healer" then return end
-        local heal = Roles.ReadStat(unit, cfg.statKey)
-        if heal == nil then return end
-        list[#list + 1] = {name = name, key = Matching.normalizeName(name), heal = heal}
+        local class = Roles.ReadClass(unit)
+        if Roles.Decide(class, ids) ~= "healer" then return end
+        local healDps, score = Roles.ReadHeal(unit)
+        if useSaved then
+            if score ~= nil then
+                PlayerStore.Observe(name, class, Roles.ReadGearScore(unit), healDps, score)
+            else
+                score = PlayerStore.SavedHealScore(name)
+            end
+        end
+        if score == nil then return end
+        list[#list + 1] = {name = name, key = Matching.normalizeName(name), score = score}
     end, safe)
     return list
 end
@@ -85,7 +96,7 @@ local function scan()
 
     local shown = pick or holder
     if shown then
-        setStatus("Heart: " .. shown.name .. "  (healing " .. math.floor(shown.heal) .. ", "
+        setStatus("Heart: " .. shown.name .. "  (heal score " .. math.floor(shown.score) .. ", "
             .. #candidates .. " in range)")
     elseif #candidates == 0 then
         setStatus("Auto heart: no " .. cfg.skillset .. " healer in range")

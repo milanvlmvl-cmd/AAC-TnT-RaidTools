@@ -62,7 +62,9 @@ local function readRoster()
                 if classCache[name] == nil and diskClass ~= nil then classCache[name] = diskClass end
                 if gearCache[name] == nil and diskGs ~= nil then gearCache[name] = diskGs end
             end
-            PlayerStore.Observe(name, class, gs) -- only real reads count, not cached or disk values
+            -- only real reads count, not cached or disk values
+            local healDps, healScore = Roles.ReadHeal(unit)
+            PlayerStore.Observe(name, class, gs, healDps, healScore)
         end
         local knownClass = classCache[name]
         local skillIds = Roles.ReadSkillsetIds(unit)

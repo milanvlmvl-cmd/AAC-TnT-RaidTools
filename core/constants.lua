@@ -76,9 +76,9 @@ local Constants = {
         -- not listed here is ignored.
         roleColors = {[0] = "other", [1] = "tank", [2] = "healer", [3] = "other"}, -- 0 blue, 1 green, 2 pink, 3 red
 
-        -- "Save GS+Class" writes one small file per player (name, className, gearScore) to this folder
-        -- (relative to the addons folder) and reads it back for a player whose class or gear score
-        -- cannot be read right now.
+        -- "Save GS+Class" writes one small file per player (name, className, gearScore, healDps,
+        -- healScore) to this folder (relative to the addons folder) and reads it back for a player whose
+        -- class, gear score or heal score (used by auto heart) cannot be read right now.
         playersFolder = "AAC-TnT-RaidTools/players",
     },
 
@@ -95,14 +95,17 @@ local Constants = {
         freeOrder = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12},
         queueDelayMs = 300, -- gap between two sign sets (the Raid Info sign menu route cannot overlap)
         reserveMs = 3000, -- a sign just handed out counts as taken this long (the server applies it late)
-        -- "Auto heart": the heart goes to the healer with Songcraft who has the most healing power
-        -- (UnitInfo's statKey) within rangeM. While it is on, nobody can take or clear the heart from chat.
+        -- "Auto heart": the heart goes to the healer with Songcraft who has the highest heal score within
+        -- rangeM. Heal score = healing power * (1 + heal crit rate% * heal crit bonus%), all three read
+        -- from the UnitInfo stats table. While it is on, nobody can take or clear the heart from chat.
         autoHeart = {
             sign = 10, -- heart
             skillset = "Songcraft",
-            statKey = "heal_dps", -- healing power in the UnitInfo stats table
+            healDpsKey = "heal_dps", -- healing power
+            critRateKey = "heal_critical_rate", -- heal crit chance, %
+            critBonusKey = "heal_critical_bonus", -- extra healing on a crit, %
             scanMs = 5000, -- re-check this often
-            switchMargin = 0.10, -- move the heart only to someone with more than 10% more healing power
+            switchMargin = 0.005, -- move the heart only to someone with more than 0.5% higher heal score
         },
     },
 

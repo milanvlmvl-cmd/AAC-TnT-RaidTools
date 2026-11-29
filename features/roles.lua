@@ -124,13 +124,24 @@ function Roles.HasSkillset(ids, wanted)
     return false
 end
 
--- A stat from the unit's UnitInfo table (e.g. "heal_dps", healing power) as a positive number,
--- or nil when it cannot be read (out of range).
-function Roles.ReadStat(unit, key)
+-- Heal score: healing power raised by the healing a crit adds on average,
+-- healDps * (1 + critRate% * critBonus%). Rounded to one decimal.
+function Roles.HealScore(healDps, critRate, critBonus)
+    local score = healDps * (1 + (critRate or 0) / 100 * (critBonus or 0) / 100)
+    return math.floor(score * 10 + 0.5) / 10
+end
+
+-- Healing power and heal score from the unit's UnitInfo table (keys in constants.marks.autoHeart),
+-- or nil, nil when healing power cannot be read (out of range). A missing crit stat counts as 0.
+function Roles.ReadHeal(unit)
+    local keys = constants.marks.autoHeart
     local info = safe("UnitInfo", function() return api.Unit:UnitInfo(unit) end)
-    local value = type(info) == "table" and tonumber(info[key]) or nil
-    if value == nil or value <= 0 then return nil end
-    return value
+    if type(info) ~= "table" then return nil, nil end
+    local healDps = tonumber(info[keys.healDpsKey])
+    if healDps == nil or healDps <= 0 then return nil, nil end
+    local critRate = tonumber(info[keys.critRateKey]) or 0
+    local critBonus = tonumber(info[keys.critBonusKey]) or 0
+    return healDps, Roles.HealScore(healDps, math.max(critRate, 0), math.max(critBonus, 0))
 end
 
 function Roles.ReadGearScore(unit)

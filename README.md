@@ -73,7 +73,7 @@ Only players within 100 m count; a player too far away to be read is ignored. Ti
 
 ### Auto heart
 
-Tick **Auto heart** to keep the heart (sign 10) on the healer with Songcraft who has the most healing power within 100 m. Every 5 seconds the raid is checked: a healer (same role detection as the raid sort) with the Songcraft skillset whose healing power can be read (`heal_dps` from `UnitInfo`) is a candidate. The heart only moves to someone with more than 10% more healing power than the current holder, so buffs do not bounce it around. While it is on, the heart cannot be asked for, cleared or given out as a free sign from chat. The window shows who has it and how many candidates are in range. Settings are under `marks.autoHeart` in `core/constants.lua`.
+Tick **Auto heart** to keep the heart (sign 10) on the healer with Songcraft who has the highest heal score within 100 m. Every 5 seconds the raid is checked: a healer (same role detection as the raid sort) with the Songcraft skillset whose heal score can be read is a candidate. Heal score is healing power raised by the average gain from heal crits: `heal_dps * (1 + heal_critical_rate% * heal_critical_bonus%)`, all from `UnitInfo`. The heart only moves to someone with a more than 0.5% higher heal score than the current holder, so tiny swings do not bounce it around. While it is on, the heart cannot be asked for, cleared or given out as a free sign from chat. The window shows who has it and how many candidates are in range. With **Save GS+Class** ticked, a healer's healing power and heal score are also saved to their player file (`healDps`, `healScore`), and the saved score is used while a candidate's heal score cannot be read live. Settings are under `marks.autoHeart` in `core/constants.lua`.
 
 ## Raid lead requirement
 
@@ -97,10 +97,10 @@ Saved under the addon folder name (`AAC-TnT-RaidTools`) using flat keys.
 | `MarkEnabled`, `MarkPhrase` | Mark control switch and keyword |
 | `MarkWhitelistEnabled`, `MarkWhitelist` | Restrict self marking to a list of names |
 | `MarkGuildOnly` | Only your guild may self mark (or listed names, when that is ticked too) |
-| `MarkAutoHeart` | Keep the heart on the Songcraft healer with the most healing power in range |
+| `MarkAutoHeart` | Keep the heart on the Songcraft healer with the highest heal score in range |
 | `RaidSortEnabled` | Raid sort on/off |
 | `RaidSortStyle` | `2` = Party (default), `1` = Class |
-| `RaidSortSaveGsClass` | Save scanned gear score + class to the `players` folder |
+| `RaidSortSaveGsClass` | Save scanned gear score, class, healing power and heal score to the `players` folder |
 | `DisableInvitesWhenAfk`, `AfkMinutes` | Pause invites and raid sort while AFK, and the minutes (2, 5 or 10) before that counts |
 
 Settings saved by versions before the `Invites` list (`Invite1*` / `Invite2*` keys) are no longer migrated: re-create those invites with the **+** button.

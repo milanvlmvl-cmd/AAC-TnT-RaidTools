@@ -466,7 +466,7 @@ do
     equal(run({"Ann", "mark 4"}), "", "disabled does nothing")
 
     local AutoHeart = require("AAC-TnT-RaidTools/features/autoheart")
-    local function c(name, heal) return {name = name, key = name:lower(), heal = heal} end
+    local function c(name, score) return {name = name, key = name:lower(), score = score} end
     local function pickName(list, holderKey)
         local pick = AutoHeart.Pick(list, holderKey, 0.10)
         return pick and pick.name or nil
@@ -477,6 +477,12 @@ do
     equal(pickName({c("Ann", 1100), c("Bob", 1050)}, "bob"), nil, "auto heart: within the margin the holder keeps it")
     equal(pickName({c("Ann", 1200), c("Bob", 1050)}, "bob"), "Ann", "auto heart: more than the margin moves it")
     equal(pickName({c("Ann", 900)}, "zed"), "Ann", "auto heart: holder not a candidate loses it")
+
+    local Roles = require("AAC-TnT-RaidTools/features/roles")
+    equal(Roles.HealScore(1000, 0, 50), 1000, "heal score: no crit chance adds nothing")
+    equal(Roles.HealScore(1000, 20, 50), 1100, "heal score: 20% crit for +50% adds 10%")
+    equal(Roles.HealScore(1708.2, 10, 50), 1793.6, "heal score: rounded to one decimal")
+    equal(Roles.HealScore(1000, nil, nil), 1000, "heal score: missing crit stats count as 0")
 end
 
 print(string.format("%d passed, %d failed", passed, failed))
