@@ -47,6 +47,7 @@ local defaultSettings = {
     -- Always read a copy with GetInvites and write the whole list back with SetInvites.
     Invites = {},
     InvitesEnabled = true, -- global switch: when off, no invite sends anything (the list itself is kept)
+    InviteSentMessage = false, -- after each auto invite, print "Invited <name> on tag <keyword>" (chat filter 4)
     DisableInvitesWhenAfk = false, -- while you count as AFK (see constants.afk) no invite sends anything
     AfkMinutes = 2, -- minutes without movement before you count as AFK: one of constants.afk.minuteOptions
 

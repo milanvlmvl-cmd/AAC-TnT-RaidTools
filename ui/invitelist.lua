@@ -265,6 +265,14 @@ function InviteList.Create(root)
         addButton.Show(enabled) -- no adding invites while they are globally disabled
     end
     self.RefreshNotice = refreshNotice -- called when the AFK state or its setting changes
+    self.Window = window
+
+    -- small box below the invite list: chat line after each invite
+    local msgDims = constants.inviteMessagePanel
+    local msgBox = Widgets.Make("emptywidget", "invites_msg", root, 0, 0, dims.width, msgDims.height)
+    Widgets.AnchorBelow(msgBox, window, msgDims.gap)
+    Widgets.AddBackground(msgBox, "invites_msg_bg", dims.width, msgDims.height)
+    Widgets.SettingCheckbox("invites_msg_sent", msgBox, "Invite sent message", 10, 6, "InviteSentMessage")
 
     layout()
     self.SetGlobalEnabled(settings.Get("InvitesEnabled"))

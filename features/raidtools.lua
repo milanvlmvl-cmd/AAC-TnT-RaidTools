@@ -4,6 +4,7 @@ local settings = require("AAC-TnT-RaidTools/core/settings")
 local Authority = require("AAC-TnT-RaidTools/core/authority")
 local AfkWatch = require("AAC-TnT-RaidTools/features/afkwatch")
 local MarkControl = require("AAC-TnT-RaidTools/features/markcontrol")
+local constants = require("AAC-TnT-RaidTools/core/constants")
 
 -- Chat-driven tools: auto invites, lead pass and self marks.
 local RaidTools = {}
@@ -43,6 +44,12 @@ local function handleInvites(channelId, speakerName, message)
                 -- already in the raid: not taken, the same words may still be the lead pass keyword
                 if isInTeam(speakerName) then return false end
                 api.Team:InviteToTeam(speakerName, false)
+                if settings.Get("InviteSentMessage") then
+                    pcall(function()
+                        api.Chat:DispatchChatMessage(constants.inviteMessageFilter,
+                            "Invited " .. speakerName .. " on tag " .. tostring(invite.Phrase))
+                    end)
+                end
                 return true -- one invite per message even if several invites match
             end
         end

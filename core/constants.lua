@@ -130,6 +130,9 @@ local Constants = {
         width = 300, height = 420, headerHeight = 30, gap = 4,
         cardHeaderHeight = 36, cardBodyHeight = 126, cardGap = 4, scrollWidth = 18,
     },
+    -- Small box below the invite list window: the "Invite sent message" checkbox.
+    inviteMessagePanel = {height = 38, gap = 4},
+    inviteMessageFilter = 4, -- chat message filter for the "Invited <name> on tag <keyword>" line
 }
 
 return Constants

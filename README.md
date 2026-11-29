@@ -22,6 +22,7 @@ Anyone who says an invite keyword in chat is invited to the raid.
 - There is no limit on the number of invites. If a message matches more than one, only one invite is sent.
 - The **INVITES Enabled** checkbox in the main panel is the global switch of the addon. Turning it off stops every invite (the list is kept) and also pauses the raid sort.
 - Players already in the raid are skipped.
+- Tick **Invite sent message** in the box below the invite list to get a chat line (`Invited <name> on tag <keyword>`) each time an invite is sent.
 
 ### Name lists
 
@@ -91,6 +92,7 @@ Saved under the addon folder name (`AAC-TnT-RaidTools`) using flat keys.
 | --- | --- |
 | `Invites` | List of `{Phrase, Channel, Match, BlacklistMode, WhitelistMode, Collapsed, Active}` |
 | `InvitesEnabled` | Global on/off for all invites |
+| `InviteSentMessage` | Chat line `Invited <name> on tag <keyword>` after each invite |
 | `BlacklistPublic`, `BlacklistPrivate`, `WhitelistPublic`, `WhitelistPrivate` | The shared name lists |
 | `LeadEnabled`, `LeadPhrase`, `LeadChannel` | Lead pass switch, keyword and channel |
 | `LeadWhitelistEnabled`, `LeadWhitelist` | Restrict lead pass to a list of names |
