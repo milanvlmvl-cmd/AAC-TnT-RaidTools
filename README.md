@@ -107,6 +107,10 @@ Saved under the addon folder name (`AAC-TnT-RaidTools`) using flat keys.
 
 Settings saved by versions before the `Invites` list (`Invite1*` / `Invite2*` keys) are no longer migrated: re-create those invites with the **+** button.
 
+## Sharing chat with other addons
+
+The game gives chat to one addon at a time. When the [ChatBus](../ChatBus) addon is installed, TnT Raid Tools reads chat through it, so other addons registered with ChatBus keep working alongside it. Without ChatBus it hooks chat directly, as before.
+
 ## Development
 
 Code layout:

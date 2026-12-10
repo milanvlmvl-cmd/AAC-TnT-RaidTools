@@ -83,15 +83,30 @@ local function onChat(...)
     handleLeadPass(channelId, speakerName, message)
 end
 
--- api.On keeps one callback per event, so another addon using CHAT_MESSAGE can replace ours.
+-- api.On keeps one callback per event across all addons, so another addon using CHAT_MESSAGE can
+-- replace ours. When the ChatBus addon is installed, chat comes through it instead and is shared
+-- with every other addon registered there; lines then arrive a moment later, from a timer.
+local CHAT_BUS_KEY = constants.addonName
+local chatBus = nil -- the ChatBus module while registered with it
+
 function RaidTools.OnLoad()
-    api.On("CHAT_MESSAGE", onChat)
     live = true
+    local ok, bus = pcall(require, "ChatBus/bus")
+    if ok and type(bus) == "table" and type(bus.Register) == "function" and bus.Register(CHAT_BUS_KEY, onChat) then
+        chatBus = bus
+    else
+        api.On("CHAT_MESSAGE", onChat)
+    end
 end
 
 function RaidTools.OnUnload()
     live = false
-    api.On("CHAT_MESSAGE", function() return end)
+    if chatBus then
+        pcall(chatBus.Unregister, CHAT_BUS_KEY)
+        chatBus = nil
+    else
+        api.On("CHAT_MESSAGE", function() return end)
+    end
 end
 
 return RaidTools
