@@ -8,10 +8,15 @@ local Authority = require("AAC-TnT-RaidTools/core/authority")
 local AfkWatch = require("AAC-TnT-RaidTools/features/afkwatch")
 local Roles = require("AAC-TnT-RaidTools/features/roles")
 local PlayerStore = require("AAC-TnT-RaidTools/features/playerstore")
+local RaidStats = require("AAC-TnT-RaidTools/core/raidstats")
+local Peaks = require("AAC-TnT-RaidTools/features/peaks")
 
 -- When enabled, keeps the raid ordered (layout depends on the sort style, see core/sortplan.lua),
--- each group sorted by gear score (highest first). It re-reads the raid every few seconds (a gear
--- score or class is only readable while a member is in range) and soon after someone joins or
+-- each group sorted by gear score (highest first); with the RaidStats addon installed damage
+-- dealers are sorted by attack (melee + ranged + magic), healers by healing power and tanks by
+-- health (melee + ranged + magic) instead.
+-- It re-reads the raid every few seconds (a gear score, class or RaidStats score is only readable
+-- while a member is in range) and soon after someone joins or
 -- leaves, then moves one member at a time. Moving onto an occupied slot swaps the two, so each move
 -- is confirmed in the roster before the next is planned.
 local RaidSort = {}
@@ -42,7 +47,9 @@ local function resetRun()
     halted, movesThisRun, pending, failedMoves, queued = false, 0, nil, 0, nil
 end
 
--- Everyone in the raid as {name, slot, unit, class, role, roleSource, color, gs}. A class or gear
+-- Everyone in the raid as {name, slot, unit, class, role, roleSource, color, gs, attack, heal, health}.
+-- attack / heal / health are the player's highest RaidStats scores (features/peaks.lua; nil without
+-- RaidStats, or while none was read or saved for them in the last 4 hours). A class or gear
 -- score that cannot be read (out of range, API failure) falls back to the last readable value for that
 -- player (or, with "Save GS+Class", the one saved on disk), and then to class "unknown" (role
 -- "other") and a fake gear score equal to the name length (far below any real score, so unknowns sort
@@ -50,7 +57,9 @@ end
 local function readRoster()
     local members = {}
     local saveGsClass = settings.Get("RaidSortSaveGsClass")
+    local useRaidStats = RaidStats.Installed()
     Roster.Each(function(slot, unit, name)
+        local peak = useRaidStats and Peaks.Update(name, RaidStats.Scores(unit), saveGsClass) or {}
         local class = Roles.ReadClass(unit)
         if class ~= nil then classCache[name] = class end
         local gs = Roles.ReadGearScore(unit)
@@ -82,6 +91,7 @@ local function readRoster()
             class = knownClass or "unknown",
             role = role, roleSource = source, color = colorId,
             gs = gearCache[name] or #name, -- unknown: fake a tiny score from the name length, stable across joins/leaves
+            attack = peak.attack, heal = peak.heal, health = peak.health,
         }
     end, safe)
     if #members <= 1 then PlayerStore.NewRaid() end -- alone: the raid is over
@@ -239,6 +249,7 @@ function RaidSort.OnLoad()
     seenRoster = nil
     knownNames = nil
     PlayerStore.Reset()
+    Peaks.Reset()
     resetRun()
     api.On("TEAM_MEMBERS_CHANGED", onTeamChanged)
 end

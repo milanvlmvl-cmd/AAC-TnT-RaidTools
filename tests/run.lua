@@ -266,6 +266,37 @@ do
     equal(seen, #members, "party style: everybody is placed exactly once")
 end
 
+-- RaidStats scores: others by attack, healers by heal, tanks by health; members without
+-- a score come after those with one, in gear score order
+do
+    local function scored(name, role, gs, attack, heal, health)
+        local m = member(name, role, gs)
+        m.attack, m.heal, m.health = attack, heal, health
+        return m
+    end
+    local members = {
+        scored("T1", "tank", 3000, 9000, nil, 90000), scored("T2", "tank", 3500, 100, nil, 60000),
+        scored("H1", "healer", 4000, nil, 1500), scored("H2", "healer", 2000, nil, 2500),
+        scored("H3", "healer", 4500, nil, nil),
+        scored("D1", "other", 4000, 1000, nil), scored("D2", "other", 2000, 3000, nil),
+        scored("D3", "other", 4900, nil, nil), scored("D4", "other", 3000, nil, nil),
+    }
+    local desired = SortPlan.Build(members, cfg)
+    equal(desired[1], "T1", "raidstats: tank with most health first (not gear score)")
+    equal(desired[2], "T2", "raidstats: next tank by health")
+    equal(desired[21], "H2", "raidstats: healer with most healing power first")
+    equal(desired[22], "H1", "raidstats: next healer by healing power")
+    equal(desired[23], "H3", "raidstats: healer without a heal score after the scored ones")
+    equal(desired[3], "D2", "raidstats: other with most attack first (tank group backfill)")
+    equal(desired[4], "D1", "raidstats: next other by attack")
+    equal(desired[5], "D3", "raidstats: unscored others after, best gear score first")
+    equal(desired[6], "D4", "raidstats: then the next unscored other")
+    local party = SortPlan.BuildStyle2(members, cfg)
+    equal(party[1], "T1", "raidstats party: most health tanks group 1")
+    equal(party[2], "D2", "raidstats party: best attack fills group 1")
+    equal(party[5], "H2", "raidstats party: best healing power heals group 1")
+end
+
 -- Tanks beyond the tank groups are not lost
 do
     local members = {}
@@ -478,11 +509,132 @@ do
     equal(pickName({c("Ann", 1200), c("Bob", 1050)}, "bob"), "Ann", "auto heart: more than the margin moves it")
     equal(pickName({c("Ann", 900)}, "zed"), "Ann", "auto heart: holder not a candidate loses it")
 
+    -- RaidStats: read from api._Addons.AdvStats.GetData when that addon is loaded
+    local api = require("api")
+    local RaidStats = require("AAC-TnT-RaidTools/core/raidstats")
+    local slots = constants.raidStats
+    check(not RaidStats.Installed(), "raidstats: not installed by default")
+    equal(RaidStats.Scores("team1"), nil, "raidstats: no scores without RaidStats")
+    local fake = {
+        team1 = {ode = 1234.56, attack = {100, 0, 50.04}, heal = 2000, health = {30000, 25000, 20000}},
+        team2 = {ode = 0, attack = {0, 0, 0}, heal = 0, health = {0, 0, 0}},
+    }
+    api._Addons = {AdvStats = {GetData = function(unit)
+        if unit == "team3" then error("no unit info") end
+        local data = {}
+        local f = fake[unit]
+        if f then
+            data[slots.odeSlot], data[slots.healSlot] = f.ode, f.heal
+            for i, slot in ipairs(slots.attackSlots) do data[slot] = f.attack[i] end
+            for i, slot in ipairs(slots.healthSlots) do data[slot] = f.health[i] end
+        end
+        return data
+    end}}
+    check(RaidStats.Installed(), "raidstats: found on api._Addons")
+    local scores = RaidStats.Scores("team1")
+    equal(scores.ode, 1234.6, "raidstats: Ode read and rounded to one decimal")
+    equal(scores.attack, 150, "raidstats: attack is melee + ranged + magic")
+    equal(scores.heal, 2000, "raidstats: healing power read")
+    equal(scores.health, 75000, "raidstats: health is melee + ranged + magic")
+    scores = RaidStats.Scores("team2")
+    check(scores.ode == nil and scores.attack == nil and scores.heal == nil and scores.health == nil, "raidstats: zero values are not scores")
+    equal(RaidStats.Scores("team3"), nil, "raidstats: a RaidStats error gives no scores")
+    equal(RaidStats.Scores("team4").ode, nil, "raidstats: missing slots give no Ode")
+    api._Addons = nil
+
     local Roles = require("AAC-TnT-RaidTools/features/roles")
     equal(Roles.HealScore(1000, 0, 50), 1000, "heal score: no crit chance adds nothing")
     equal(Roles.HealScore(1000, 20, 50), 1100, "heal score: 20% crit for +50% adds 10%")
     equal(Roles.HealScore(1708.2, 10, 50), 1793.6, "heal score: rounded to one decimal")
     equal(Roles.HealScore(1000, nil, nil), 1000, "heal score: missing crit stats count as 0")
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- RaidStats highs (features/peaks.lua) and their player file fields
+-- ---------------------------------------------------------------------------------------------
+do
+    local api = require("api")
+    local files, writes = {}, 0
+    local clock = 1000000
+    api.File = {
+        Read = function(_, path) return files[path] end,
+        Write = function(_, path, record) files[path] = record; writes = writes + 1 end,
+    }
+    api.Time = {GetLocalTime = function() return clock end}
+    local PlayerStore = require("AAC-TnT-RaidTools/features/playerstore")
+    local Peaks = require("AAC-TnT-RaidTools/features/peaks")
+    local hour = 3600
+    PlayerStore.Reset(); Peaks.Reset()
+
+    -- in memory only (Save GS+Class off)
+    local out = Peaks.Update("Cy", {attack = 1500.9, ode = 800}, false)
+    check(out.attack == 1500 and out.ode == 800, "peaks: first read is the high (rounded down)")
+    out = Peaks.Update("Cy", {attack = 1200}, false)
+    equal(out.attack, 1500, "peaks: a lower read keeps the high")
+    out = Peaks.Update("Cy", nil, false)
+    equal(out.ode, 800, "peaks: high kept while the player cannot be read")
+    equal(writes, 0, "peaks: nothing written without Save GS+Class")
+    clock = clock + 4 * hour + 1
+    out = Peaks.Update("Cy", nil, false)
+    check(out.attack == nil and out.ode == nil, "peaks: a high older than 4 hours is ignored")
+    out = Peaks.Update("Cy", {attack = 1200}, false)
+    equal(out.attack, 1200, "peaks: after expiry a lower read becomes the high")
+    clock = clock + 3 * hour
+    out = Peaks.Update("Cy", {attack = 1200}, false)
+    clock = clock + 3 * hour
+    out = Peaks.Update("Cy", nil, false)
+    equal(out.attack, 1200, "peaks: reading the same value again renews its time")
+
+    -- with the player file (Save GS+Class on)
+    local path = PlayerStore.Path("Ann")
+    files[path] = {name = "Ann", className = "Cleric", gearScore = 3000, healDps = 900, healScore = 990}
+    out = Peaks.Update("Ann", {attack = 1500.9, heal = 2500.2, ode = 1700}, true)
+    equal(writes, 1, "peaks file: a first read is written")
+    equal(files[path].bestAttack, 1500, "peaks file: attack saved rounded down")
+    equal(files[path].bestOde, 1700, "peaks file: Ode saved")
+    equal(files[path].bestOdeAt, clock, "peaks file: time of the Ode read saved")
+    equal(files[path].bestHealth, nil, "peaks file: unread health not saved")
+    equal(files[path].className, "Cleric", "peaks file: class kept")
+    equal(files[path].healScore, 990, "peaks file: heal score kept")
+
+    clock = clock + 60
+    Peaks.Update("Ann", {attack = 1200, heal = 2500.8}, true)
+    equal(writes, 1, "peaks file: lower or same reads within the hour do not rewrite")
+    Peaks.Update("Ann", {attack = 1400, health = 60000}, true)
+    equal(writes, 2, "peaks file: a new high rewrites")
+    equal(files[path].bestAttack, 1500, "peaks file: attack keeps its high")
+    equal(files[path].bestHealth, 60000, "peaks file: new health high saved")
+    clock = clock + hour
+    Peaks.Update("Ann", {heal = 2500}, true)
+    equal(writes, 3, "peaks file: same value an hour later renews the saved time")
+    equal(files[path].bestHealAt, clock, "peaks file: renewed heal time")
+
+    PlayerStore.Observe("Ann", "Cleric", 3100, 950, 1040)
+    equal(files[path].gearScore, 3100, "peaks file: a normal save still updates gear score")
+    equal(files[path].bestOde, 1700, "peaks file: a normal save keeps the highs")
+    equal(files[path].bestHealAt, clock, "peaks file: a normal save keeps the times")
+
+    -- a new session reads the file; old highs are ignored
+    PlayerStore.Reset(); Peaks.Reset()
+    out = Peaks.Update("Ann", nil, true)
+    check(out.heal == 2500 and out.ode == 1700, "peaks file: highs read back in a new session")
+    clock = clock + 4 * hour + 1
+    PlayerStore.Reset(); Peaks.Reset()
+    out = Peaks.Update("Ann", nil, true)
+    check(out.heal == nil and out.ode == nil and out.attack == nil, "peaks file: saved highs older than 4 hours ignored")
+    local before = writes
+    out = Peaks.Update("Ann", {ode = 1000}, true)
+    equal(out.ode, 1000, "peaks file: a lower read replaces an expired saved high")
+    equal(files[path].bestOde, 1000, "peaks file: and is saved")
+    equal(writes, before + 1, "peaks file: one write for it")
+
+    files[PlayerStore.Path("Old")] = {name = "Old", bestAttack = 9999} -- no time saved
+    equal(Peaks.Update("Old", nil, true).attack, nil, "peaks file: a high without a time is ignored")
+
+    Peaks.Update("Bob", {health = 70000}, true)
+    equal(files[PlayerStore.Path("Bob")].bestHealth, 70000, "peaks file: a player without a file gets one")
+    api.File, api.Time = nil, nil
+    PlayerStore.Reset(); Peaks.Reset()
 end
 
 -- ---- ChatBus channels ----------------------------------------------------------------------------

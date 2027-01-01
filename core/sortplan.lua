@@ -19,6 +19,22 @@ local function byGearScore(a, b)
     return a.name < b.name
 end
 
+-- Highest `field` first (a member's attack, heal or health score, set when the RaidStats addon is
+-- installed). Members with that score known come before those without it (the two are on different
+-- scales), and members without it keep the gear score order among themselves.
+local function byScore(field)
+    return function(a, b)
+        local sa, sb = a[field], b[field]
+        if sa ~= nil and sb ~= nil then
+            if sa ~= sb then return sa > sb end
+            return byGearScore(a, b)
+        end
+        if sa ~= nil or sb ~= nil then return sa ~= nil end
+        return byGearScore(a, b)
+    end
+end
+local byAttack, byHeal, byHealth = byScore("attack"), byScore("heal"), byScore("health")
+
 -- Splits members into tanks, healers and everyone else (each in the order given).
 local function partitionByRole(members)
     local tanks, healers, others = {}, {}, {}
@@ -30,10 +46,12 @@ local function partitionByRole(members)
     return tanks, healers, others
 end
 
--- Class style. members: list of {name, role = "tank" | "healer" | "other", gs = number or nil}
+-- Class style. members: list of {name, role = "tank" | "healer" | "other", gs = number or nil,
+-- attack, heal, health = number or nil} (RaidStats scores, nil without it)
 -- cfg: tankGroups, healerGroups, otherGroups, overflowGroups, backfillNeedsTank, groupSize, maxMembers
 -- Returns desired: slot -> member name. In order:
---   1-3. others, tanks and healers are each sorted by gear score, highest first;
+--   1-3. others are sorted by attack, healers by heal, tanks by health, highest first (see byScore;
+--        without RaidStats everyone is sorted by gear score);
 --   4.   healers fill the healer groups; overflow goes to the bottom of the tank list;
 --   5.   tanks fill the tank groups; overflow goes to the top of the others;
 --   6-7. a tank group with free slots is filled up with the next others, in tankGroups order. A group
@@ -46,9 +64,9 @@ end
 function SortPlan.Build(members, cfg)
     local size = cfg.groupSize
     local tanks, healers, others = partitionByRole(members)
-    table.sort(others, byGearScore)
-    table.sort(tanks, byGearScore)
-    table.sort(healers, byGearScore)
+    table.sort(others, byAttack)
+    table.sort(tanks, byHealth)
+    table.sort(healers, byHeal)
 
     local desired = {}
     -- Places `list` in order into the free slots of `groups`; returns whoever did not fit.
@@ -98,7 +116,7 @@ function SortPlan.Build(members, cfg)
 end
 
 -- Style 2: every group is 1 tank, 3 others, 1 healer (in that order, top to bottom). Tanks, healers
--- and others are each sorted by gear score and handed out group by group, so group 1 gets the
+-- and others are each sorted (as in Build: health / heal / attack) and handed out group by group, so group 1 gets the
 -- highest of each. A group with no tank (or healer) left fills that place with the next other.
 -- Tanks / healers beyond the number of groups go back into the others. A group short of people is
 -- packed from its top slot, except that its healer stays in the bottom slot of the group (leaving
@@ -107,12 +125,12 @@ function SortPlan.BuildStyle2(members, cfg)
     local size = cfg.groupSize
     local groups = math.ceil(cfg.maxMembers / size)
     local tanks, healers, others = partitionByRole(members)
-    table.sort(tanks, byGearScore)
-    table.sort(healers, byGearScore)
+    table.sort(tanks, byHealth)
+    table.sort(healers, byHeal)
     local needed = math.min(groups, math.ceil(#members / size))
     for i = needed + 1, #tanks do others[#others + 1] = tanks[i]; tanks[i] = nil end
     for i = needed + 1, #healers do others[#others + 1] = healers[i]; healers[i] = nil end
-    table.sort(others, byGearScore)
+    table.sort(others, byAttack)
 
     local nextOther = 1
     local function popOther()

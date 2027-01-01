@@ -5,13 +5,17 @@ local Roles = require("AAC-TnT-RaidTools/features/roles")
 
 -- "Save GS+Class": real scanned values are kept on disk (constants.raidSort.playersFolder, one .dat
 -- file per player) and used for a player whose class, gear score or heal score cannot be read
--- right now (out of range).
+-- right now (out of range). With the RaidStats addon installed the file also keeps the highest
+-- attack, heal, health and Ode score read for the player, with when each was read (features/peaks.lua
+-- decides what is kept; this module only reads and writes them).
 local PlayerStore = {}
 
 local folder = constants.raidSort.playersFolder
 local safe = Guard.Silent
 
-local savedOnDisk = {} -- name -> {class, gs, heal} last written or read, so unchanged values are not rewritten
+-- name -> {class, gs, heal, best} last written or read, so unchanged values are not rewritten;
+-- best = kind -> {value, at}: the RaidStats peaks and the unix time each was read (at may be nil)
+local savedOnDisk = {}
 local diskChecked = {} -- name -> true once the folder was checked for them this load
 -- name -> value actually read from the game in this raid (never from disk); heal is {dps, score}
 local liveClass, liveGs, liveHeal = {}, {}, {}
@@ -34,6 +38,10 @@ local function sameHeal(a, b)
     return a.dps == b.dps and a.score == b.score
 end
 
+-- RaidStats peak kinds, and the field each is saved under in the player's file
+-- (the time it was read is saved under the same name with "At" added, e.g. bestAttackAt)
+local peakFields = {attack = "bestAttack", heal = "bestHeal", health = "bestHealth", ode = "bestOde"}
+
 -- Class, gear score and heal values ({dps, score}) from the player's file (nil for what it does
 -- not hold; a file saved before heal score existed has no heal values).
 local function load(name)
@@ -43,8 +51,26 @@ local function load(name)
     local class, gs = Roles.ClassName(record.className), Roles.ToGearScore(record.gearScore)
     local dps, score = positive(record.healDps), positive(record.healScore)
     local heal = (dps ~= nil and score ~= nil) and {dps = dps, score = score} or nil
-    savedOnDisk[name] = {class = class, gs = gs, heal = heal}
+    local best = {}
+    for kind, field in pairs(peakFields) do
+        local value = positive(record[field])
+        if value ~= nil then best[kind] = {value = value, at = positive(record[field .. "At"])} end
+    end
+    savedOnDisk[name] = {class = class, gs = gs, heal = heal, best = best}
     return class, gs, heal
+end
+
+-- Writes the whole file from entry ({class, gs, heal, best}); returns true when written.
+local function write(name, entry)
+    local record = {name = name, className = entry.class, gearScore = entry.gs}
+    if entry.heal ~= nil then record.healDps, record.healScore = entry.heal.dps, entry.heal.score end
+    for kind, field in pairs(peakFields) do
+        local peak = entry.best and entry.best[kind]
+        if peak ~= nil then record[field], record[field .. "At"] = peak.value, peak.at end
+    end
+    local ok = safe("File:Write", function() api.File:Write(PlayerStore.Path(name), record) return true end)
+    if ok then savedOnDisk[name] = entry end
+    return ok and true or false
 end
 
 local function save(name, class, gs, heal)
@@ -53,11 +79,7 @@ local function save(name, class, gs, heal)
     if last ~= nil and last.class == class and last.gs == gs and sameHeal(last.heal, heal) then
         return true -- file already has these values
     end
-    local record = {name = name, className = class, gearScore = gs}
-    if heal ~= nil then record.healDps, record.healScore = heal.dps, heal.score end
-    local ok = safe("File:Write", function() api.File:Write(PlayerStore.Path(name), record) return true end)
-    if ok then savedOnDisk[name] = {class = class, gs = gs, heal = heal} end
-    return ok and true or false
+    return write(name, {class = class, gs = gs, heal = heal, best = last and last.best or {}})
 end
 
 -- The player's file (read from disk at most once per load, then from memory): class, gear score
@@ -94,6 +116,24 @@ function PlayerStore.Observe(name, class, gs, healDps, healScore)
     if save(name, liveClass[name], liveGs[name], liveHeal[name]) then
         savedThisRaid[name] = liveHeal[name] ~= nil and "full" or "partial"
     end
+end
+
+-- RaidStats peaks saved for the player: kind -> {value, at} (read from their file the first time
+-- it is asked for; {} when none were saved). Do not change the returned table.
+function PlayerStore.SavedPeaks(name)
+    if not diskChecked[name] then load(name) end
+    local last = savedOnDisk[name]
+    return last and last.best or {}
+end
+
+-- Writes the player's peaks (kind -> {value, at}) to their file, keeping the class, gear score and
+-- heal values already in it. A player without a file gets one.
+function PlayerStore.SavePeaks(name, best)
+    if not diskChecked[name] then load(name) end
+    local last = savedOnDisk[name] or {}
+    local copy = {}
+    for kind, peak in pairs(best) do copy[kind] = {value = peak.value, at = peak.at} end
+    return write(name, {class = last.class, gs = last.gs, heal = last.heal, best = copy})
 end
 
 -- A new raid starts when the raid is left or disbanded (nobody but you left): everyone may be saved once more.

@@ -9,11 +9,16 @@ local Roles = require("AAC-TnT-RaidTools/features/roles")
 local Marks = require("AAC-TnT-RaidTools/features/raidmarks")
 local MarkControl = require("AAC-TnT-RaidTools/features/markcontrol")
 local PlayerStore = require("AAC-TnT-RaidTools/features/playerstore")
+local RaidStats = require("AAC-TnT-RaidTools/core/raidstats")
+local Peaks = require("AAC-TnT-RaidTools/features/peaks")
 
 -- "Auto heart" (part of mark control): every few seconds look at the healers who have Songcraft
 -- within range, read their heal score (healing power raised by heal crits, see Roles.HealScore), and
 -- keep the heart on the one with the highest. The heart only moves when someone beats the current
 -- holder by more than switchMargin, so small swings (buffs) do not bounce it around. Like the rest of mark control it is not paused by AFK.
+-- When the RaidStats addon is installed, candidates are scored by their highest Ode value read in the
+-- last 4 hours (features/peaks.lua) instead of the heal score, so the heart goes to whoever's Ode to
+-- Recovery heals the most.
 local AutoHeart = {}
 
 local cfg = constants.marks.autoHeart
@@ -50,9 +55,10 @@ local function inRange(unit)
     return type(distance) == "number" and distance <= rangeM
 end
 
--- Healers with the skillset within range whose heal score is known: read live, or (with
--- "Save GS+Class") the score saved in their player file when it cannot be read right now.
-local function readCandidates()
+-- Healers with the skillset within range whose score is known. With RaidStats the score is their
+-- Ode high (Peaks; saved heal scores are on a different scale, so not used). Without it, the heal score read live,
+-- or (with "Save GS+Class") the score saved in their player file when it cannot be read right now.
+local function readCandidates(useOde)
     local list = {}
     local useSaved = settings.Get("RaidSortSaveGsClass")
     Roster.Each(function(_, unit, name)
@@ -65,10 +71,11 @@ local function readCandidates()
         if useSaved then
             if score ~= nil then
                 PlayerStore.Observe(name, class, Roles.ReadGearScore(unit), healDps, score)
-            else
+            elseif not useOde then
                 score = PlayerStore.SavedHealScore(name)
             end
         end
+        if useOde then score = Peaks.Update(name, RaidStats.Scores(unit), useSaved).ode end
         if score == nil then return end
         list[#list + 1] = {name = name, key = Matching.normalizeName(name), score = score}
     end, safe)
@@ -86,7 +93,8 @@ local function scan()
     end
     if MarkControl.Pending(cfg.sign) then return end -- a heart move is still on its way
 
-    local candidates = readCandidates()
+    local useOde = RaidStats.Installed()
+    local candidates = readCandidates(useOde)
     local holder = nil
     for _, c in ipairs(candidates) do
         if Marks.Get(c.name) == cfg.sign then holder = c end
@@ -96,7 +104,8 @@ local function scan()
 
     local shown = pick or holder
     if shown then
-        setStatus("Heart: " .. shown.name .. "  (heal score " .. math.floor(shown.score) .. ", "
+        setStatus("Heart: " .. shown.name .. "  (" .. (useOde and "Ode " or "heal score ")
+            .. math.floor(shown.score) .. ", "
             .. #candidates .. " in range)")
     elseif #candidates == 0 then
         setStatus("Auto heart: no " .. cfg.skillset .. " healer in range")

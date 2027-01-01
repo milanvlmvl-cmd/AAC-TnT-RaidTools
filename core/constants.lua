@@ -24,6 +24,25 @@ local Constants = {
         addInvite = {"store", "raid_team"}, -- the + button
     },
 
+    -- ---- RaidStats addon (optional) -----------------------------------------------------------
+    -- Slots of api._Addons.AdvStats.GetData(unit) used when RaidStats is installed. Slots 8-16 are its
+    -- "normalized" values (buffs averaged out, so they do not swing with zeal, rhythm and the like);
+    -- slots 1-7 and 15 are the live ones. Ode scores auto heart; melee + ranged + magic attack added up
+    -- ranks the damage dealers in the raid sort, healing power the healers, and melee + ranged + magic
+    -- health (effective health against each damage type) added up the tanks.
+    raidStats = {
+        odeSlot = 16, -- normalized Ode to Recovery (15 = live)
+        attackSlots = {8, 9, 10}, -- normalized melee, ranged, magic attack (1, 2, 3 = live)
+        healSlot = 11, -- normalized healing power (4 = live)
+        healthSlots = {12, 13, 14}, -- normalized melee, ranged, magic health (5, 6, 7 = live)
+        -- Sorting and auto heart use each player's highest score read (features/peaks.lua), not the
+        -- live one. A high read longer ago than this is ignored and the next read replaces it.
+        peakMaxAgeSec = 4 * 3600,
+        -- Reading the same value again renews its time; the player's file is rewritten for that
+        -- (with no new value) at most this often.
+        peakRefreshSec = 3600,
+    },
+
     -- ---- raid sort -----------------------------------------------------------------------------
     sortStyle = {class = 1, party = 2}, -- values of the RaidSortStyle setting
     sortStyles = {1, 2}, -- raid sort layouts the Style button cycles through
@@ -104,6 +123,7 @@ local Constants = {
             healDpsKey = "heal_dps", -- healing power
             critRateKey = "heal_critical_rate", -- heal crit chance, %
             critBonusKey = "heal_critical_bonus", -- extra healing on a crit, %
+            -- With the RaidStats addon installed, candidates are scored by its Ode value instead (see raidStats).
             scanMs = 5000, -- re-check this often
             switchMargin = 0.005, -- move the heart only to someone with more than 0.5% higher heal score
         },
