@@ -6,6 +6,7 @@ local Settings = {}
 local addonName = constants.addonName
 
 local settings = nil
+local changeListener = nil
 
 local function copyList(list)
     local copy = {}
@@ -162,8 +163,14 @@ function Settings.Update(key, value)
     if loaded[key] ~= value then
         loaded[key] = value
         api.SaveSettings()
+        if changeListener then pcall(changeListener, key) end
     end
     return true
+end
+
+-- fn(key) is called after Update changed a setting. One listener; nil removes it.
+function Settings.OnChange(fn)
+    changeListener = fn
 end
 
 function Settings.LoadSettings()

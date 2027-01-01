@@ -485,5 +485,73 @@ do
     equal(Roles.HealScore(1000, nil, nil), 1000, "heal score: missing crit stats count as 0")
 end
 
+-- ---- ChatBus channels ----------------------------------------------------------------------------
+do
+    local api = require("api")
+    local calls, last, gone = 0, nil, 0
+    package.loaded["ChatBus/bus"] = {
+        Register = function(_, _, channels)
+            calls = calls + 1
+            last = channels and table.concat(channels, ",") or "all"
+            return true
+        end,
+        Unregister = function() gone = gone + 1; last = nil; return true end,
+    }
+    local hooks = 0
+    local oldOn = api.On
+    api.On = function() hooks = hooks + 1 end
+    saved = {InvitesEnabled = true, LeadEnabled = false, LeadChannel = "whisper", MarkEnabled = false}
+    settings.Reset()
+    local RaidTools = require("AAC-TnT-RaidTools/features/raidtools")
+    local function invites(...)
+        local list = {}
+        for i, channel in ipairs({...}) do
+            list[i] = settings.NewInvite()
+            list[i].Channel = channel
+        end
+        return list
+    end
+
+    RaidTools.OnLoad()
+    equal(calls, 0, "chat bus: nothing requested while no tool listens")
+    settings.SetInvites(invites("guild", "nation", "guild"))
+    equal(last, "6,7", "chat bus: the invites' channels are requested once each")
+    settings.Update("LeadEnabled", true)
+    equal(last, "-3,6,7", "chat bus: lead pass channel added")
+    settings.Update("MarkEnabled", true)
+    equal(last, "-3,5,6,7", "chat bus: raid chat added for mark control")
+    local before = calls
+    settings.Update("LeadPhrase", "gimme")
+    equal(calls, before, "chat bus: an unrelated change does not register again")
+    settings.SetInvites(invites("guild", "all"))
+    equal(last, "all", "chat bus: an 'all' invite requests every channel")
+    local list = invites("guild", "all")
+    list[2].Active = false
+    settings.SetInvites(list)
+    equal(last, "-3,5,7", "chat bus: a switched-off invite is not counted")
+    settings.Update("InvitesEnabled", false)
+    equal(last, "-3,5", "chat bus: invites off drops their channels")
+    settings.Update("LeadEnabled", false)
+    settings.Update("MarkEnabled", false)
+    equal(last, nil, "chat bus: every tool off leaves the bus")
+    settings.Update("InvitesEnabled", true)
+    equal(last, "7", "chat bus: joins again when a tool is switched on")
+    gone = 0
+    RaidTools.OnUnload()
+    equal(gone, 1, "chat bus: unload unregisters")
+    before = calls
+    settings.Update("MarkEnabled", true)
+    equal(calls, before, "chat bus: no requests after unload")
+    equal(hooks, 0, "chat bus: CHAT_MESSAGE never hooked directly")
+
+    package.loaded["ChatBus/bus"] = nil
+    RaidTools.OnLoad()
+    equal(hooks, 1, "no chat bus: CHAT_MESSAGE hooked directly")
+    RaidTools.OnUnload()
+    api.On = oldOn
+    saved = {}
+    settings.Reset()
+end
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

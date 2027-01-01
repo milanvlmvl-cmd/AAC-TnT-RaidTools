@@ -87,13 +87,57 @@ end
 -- replace ours. When the ChatBus addon is installed, chat comes through it instead and is shared
 -- with every other addon registered there; lines then arrive a moment later, from a timer.
 local CHAT_BUS_KEY = constants.addonName
-local chatBus = nil -- the ChatBus module while registered with it
+local chatBus = nil -- the ChatBus module while chat comes through it
+local requested = nil -- channels last asked of the bus: "all", "" (none) or the ids joined with ","
+
+-- Sorted list of the channel ids the enabled tools listen on (empty when none are), or nil for every
+-- channel (an active invite on "all").
+function RaidTools.WantedChannels()
+    local ids, seen = {}, {}
+    local function add(selection)
+        local id = constants.channels[selection]
+        if type(id) == "number" and not seen[id] then
+            seen[id] = true
+            ids[#ids + 1] = id
+        end
+    end
+    if settings.Get("InvitesEnabled") then
+        for _, invite in ipairs(settings.Get("Invites")) do
+            if invite.Active ~= false then
+                if constants.channels[invite.Channel] == "*" then return nil end
+                add(invite.Channel)
+            end
+        end
+    end
+    if settings.Get("LeadEnabled") then add(settings.Get("LeadChannel")) end
+    if settings.Get("MarkEnabled") then add(constants.marks.channel) end
+    table.sort(ids)
+    return ids
+end
+
+-- Ask the bus for the channels needed right now; does nothing when they did not change. The bus
+-- refuses an empty list, so with every chat tool off we leave it until one is switched on.
+-- Returns false when the bus refused the listener.
+local function requestChannels(bus)
+    local channels = RaidTools.WantedChannels()
+    local wanted = channels and table.concat(channels, ",") or "all"
+    if wanted == requested then return true end
+    if wanted == "" then
+        bus.Unregister(CHAT_BUS_KEY)
+    elseif not bus.Register(CHAT_BUS_KEY, onChat, channels) then
+        return false
+    end
+    requested = wanted
+    return true
+end
 
 function RaidTools.OnLoad()
     live = true
+    requested = nil
     local ok, bus = pcall(require, "ChatBus/bus")
-    if ok and type(bus) == "table" and type(bus.Register) == "function" and bus.Register(CHAT_BUS_KEY, onChat) then
+    if ok and type(bus) == "table" and type(bus.Register) == "function" and requestChannels(bus) then
         chatBus = bus
+        settings.OnChange(function() requestChannels(bus) end)
     else
         api.On("CHAT_MESSAGE", onChat)
     end
@@ -101,9 +145,11 @@ end
 
 function RaidTools.OnUnload()
     live = false
+    settings.OnChange(nil)
     if chatBus then
         pcall(chatBus.Unregister, CHAT_BUS_KEY)
         chatBus = nil
+        requested = nil
     else
         api.On("CHAT_MESSAGE", function() return end)
     end
